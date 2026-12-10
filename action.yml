@@ -26,22 +26,55 @@ inputs:
     required: false
     default: ""
 
+  use-docker:
+    description: |
+      Run the checks in the Docker image instead of on the runner.
+      Default "false": tools are installed on the runner (Ubuntu 24.04) by install.sh.
+    required: false
+    default: "false"
+
 runs:
   using: "composite"
   steps:
-    - name: Build Code Convention Docker Image
+    # Native mode (default)
+    - name: Install Code Convention Tools
+      if: inputs.use-docker != 'true'
       shell: bash
-      run: |
-        docker build -t coding-convention-tool:${{ github.sha }} ${{ github.action_path }}
+      env:
+        CCT_INSTALL_DIR: ${{ runner.tool_cache }}/devs-coding-convention-tool
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
 
     - name: Run Code Convention Checks
+      if: inputs.use-docker != 'true'
+      shell: bash
+      env:
+        SW_REPO_DIR: ${{ github.workspace }}
+        ACTION_REPO_DIR: ${{ github.action_path }}
+        EXCLUDE_REGEX: ${{ inputs.exclude-regex }}
+        CODESPELL_IGNORE_WORDS: ${{ inputs.codespell-ignore-words }}
+        CODESPELL_SKIP_PATHS: ${{ inputs.codespell-skip-paths }}
+      run: bash "$GITHUB_ACTION_PATH/entrypoint.sh"
+
+    # Docker mode (use-docker: true)
+    - name: Build Code Convention Docker Image
+      if: inputs.use-docker == 'true'
       shell: bash
       run: |
+        docker build -t coding-convention-tool:${{ github.sha }} "$GITHUB_ACTION_PATH"
+
+    - name: Run Code Convention Checks in Docker
+      if: inputs.use-docker == 'true'
+      shell: bash
+      env:
+        EXCLUDE_REGEX: ${{ inputs.exclude-regex }}
+        CODESPELL_IGNORE_WORDS: ${{ inputs.codespell-ignore-words }}
+        CODESPELL_SKIP_PATHS: ${{ inputs.codespell-skip-paths }}
+      run: |
         docker run --rm \
-          -v "${{ github.workspace }}:/src" \
-          -e EXCLUDE_REGEX="${{ inputs.exclude-regex }}" \
-          -e CODESPELL_IGNORE_WORDS="${{ inputs.codespell-ignore-words }}" \
-          -e CODESPELL_SKIP_PATHS="${{ inputs.codespell-skip-paths }}" \
+          -v "$GITHUB_WORKSPACE:/src" \
+          -e EXCLUDE_REGEX \
+          -e CODESPELL_IGNORE_WORDS \
+          -e CODESPELL_SKIP_PATHS \
           coding-convention-tool:${{ github.sha }}
 
     - name: Upload Results
